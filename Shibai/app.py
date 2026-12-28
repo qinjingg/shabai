@@ -389,7 +389,7 @@ class Main(QWidget):
         l.addLayout(brand)
         hr=QFrame();hr.setObjectName('hr');hr.setFixedHeight(1);l.addWidget(hr)
         self.mode=combo('真人模特','服装平铺');self.fmt=combo('透明 PNG','白底 JPG','透明 + 白底')
-        self.ratio=combo('原图尺寸','1:1   1600 × 1600','3:4   1500 × 2000')
+        self.ratio=combo('原图尺寸','宽 1500','宽 2000','宽 2500','宽 3000')
         self.fine=QCheckBox('发丝 / 毛绒精修 · 去白边')
         for text,box in [('主体类型',self.mode),('精修选项',self.fine),('导出格式',self.fmt),('画布尺寸',self.ratio)]:
             g=QLabel(text);g.setObjectName('group');l.addWidget(g);l.addWidget(box)

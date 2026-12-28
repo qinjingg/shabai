@@ -44,15 +44,15 @@ def source(path):
             except ImageCms.PyCMSError: pass
     return a
 
+WIDTHS={1:1500,2:2000,3:2500,4:3000}
 def render(a,mask,ratio):
     box=mask.point(lambda x:255 if x>20 else 0).getbbox()
     if not box: raise ValueError('未识别主体')
     a.putalpha(mask)
-    if ratio:
-        size=(1600,1600) if ratio==1 else (1500,2000)
-        piece=ImageOps.contain(a.crop(box),tuple(int(x*.9) for x in size),Image.Resampling.LANCZOS)
-        a=Image.new('RGBA',size)
-        a.paste(piece,tuple((x-y)//2 for x,y in zip(size,piece.size)))
+    w=WIDTHS.get(ratio)
+    if w and a.width!=w:
+        # 按目标宽度等比缩放，高度跟着原图宽高比走，不裁不垫，构图不变
+        a=a.resize((w,max(1,round(a.height*w/a.width))),Image.Resampling.LANCZOS)
     return a
 
 def export(a,mask,folder,path,fmt,ratio,cache=None):
