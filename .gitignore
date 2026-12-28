@@ -1,0 +1,16 @@
+# 运行环境与模型：体积太大（runtime + 两个 972MB onnx），不进版本库
+Shibai/runtime/
+Shibai/models/
+Shibai/__pycache__/
+Shibai/.jit/
+**/__pycache__/
+*.pyc
+*.pyo
+
+# 安装包产物（源码里 安装包\拾白.iss 才是要管的东西）
+安装包/*.exe
+
+# 临时/日志
+*.log
+*.tmp
+_*.hex
