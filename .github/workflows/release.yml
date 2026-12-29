@@ -1,0 +1,52 @@
+name: 发布代码包
+
+# 推一个 tag（v1.5.1 这种）就自动出 Release：CI 里打代码包 + SHA256，挂到 GitHub Release。
+# 本机不用装 gh、也不用传文件，只要 git push --tags。
+#
+# 注意：CI 只能打「代码包」。完整安装包（1.7 GB，含 runtime 和 models）永远在本机打，
+# 因为 runtime/ 和 models/ 在 .gitignore 里，从来没进仓库。
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  code-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 校验 tag 与 version.py 是否一致
+        run: |
+          VER=$(python -c "import sys;sys.path.insert(0,'Shibai');import version;print(version.__version__)")
+          TAG=${GITHUB_REF_NAME#v}
+          echo "version.py=$VER  tag=$TAG"
+          if [ "$VER" != "$TAG" ]; then
+            echo "::error::tag $TAG 和 Shibai/version.py 的 $VER 不一致，先跑 tools/bump.py 再打 tag"
+            exit 1
+          fi
+
+      - name: 打代码包
+        run: python tools/mkcode.py
+
+      - name: 生成 SHA256
+        run: |
+          cd dist
+          sha256sum *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: 发布 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/Shibai-code-*.zip
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
+          fail_on_unmatched_files: true

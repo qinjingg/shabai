@@ -18,7 +18,7 @@ APP_TITLE = "拾白  ·  电商批量抠图"
 # ---------------------------------------------------------------- 更新源
 # 二选一即可；两个都填时先试 GITHUB_REPO，失败再试 UPDATE_JSON_URL。
 # 都留空 = 不检查更新（"检查更新"按钮会提示未配置更新源）。
-GITHUB_REPO = ""          # 例："yourname/shibai"（注意不要带 https://github.com/）
+GITHUB_REPO = "qinjingg/shabai"      # 例："yourname/shibai"（注意不要带 https://github.com/）
 
 # 自建静态源（国内更快、无 API 频率限制、仓库可保持私有），JSON 格式见 updater.py 顶部注释
 UPDATE_JSON_URL = ""      # 例："https://shibai.oss-cn-hangzhou.aliyuncs.com/latest.json"
