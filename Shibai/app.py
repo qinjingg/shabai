@@ -12,6 +12,8 @@ from PIL import Image,ImageChops,ImageDraw,ImageOps,ImageEnhance
 from worker import source,render,export,enhance
 from clipboard14 import clean_image,encode_png,write_windows,read_image
 import lic
+import updater
+from version import APP_TITLE,__version__ as APP_VERSION
 CONF=Path(os.environ.get('LOCALAPPDATA') or Path.home())/'Shibai'/'settings.json'
 LICFILE=Path(os.environ.get('LOCALAPPDATA') or Path.home())/'Shibai'/'license.txt'
 def settings():
@@ -356,10 +358,81 @@ def gate():
     d=Activate(None,'未激活试用 %d 天已结束，请把机器码发给提供方换取激活码。'%lic.TRIAL_DAYS)
     return d.exec()==QDialog.Accepted
 
+class UpdateDialog(QDialog):
+    """发现新版本：看说明 → 下载带进度。落地（覆盖文件/起安装包）交给 Main。"""
+    def __init__(self,rel,parent=None):
+        super().__init__(parent)
+        self.rel=rel;self.file='';self.th=None;self.channel=None;self.asset=None
+        self.setWindowTitle('拾白  ·  发现新版本');self.setMinimumWidth(580)
+        v=QVBoxLayout(self);v.setContentsMargins(22,18,22,16);v.setSpacing(9)
+        t=QLabel('发现新版本 <b>v%s</b>　　当前 v%s'%(rel.version,APP_VERSION));t.setObjectName('brandName')
+        v.addWidget(t)
+        try:
+            self.channel,self.asset=updater.plan(rel)
+        except Exception as e:
+            self.channel=None
+            t2=QLabel(str(e));t2.setWordWrap(True);v.addWidget(t2)
+        if self.channel:
+            mb=self.asset.size/1048576 if self.asset.size else 0
+            size=('约 %.0f MB'%mb) if mb else '体积很小'
+            if self.channel=='code':
+                note='小更新 · 只替换程序文件（%s），不碰模型和运行库。已抠好的成品、输出目录、激活信息都不受影响。'%size
+            else:
+                note='完整安装包（%s）· 覆盖安装，模型和授权保留。'%size
+            n=QLabel(note);n.setObjectName('brandSub');n.setWordWrap(True);v.addWidget(n)
+        if rel.notes:
+            box=QPlainTextEdit();box.setReadOnly(True);box.setPlainText(rel.notes);box.setFixedHeight(148)
+            v.addWidget(box)
+        self.bar=QProgressBar();self.bar.setFixedHeight(14);self.bar.setValue(0);self.bar.hide();v.addWidget(self.bar)
+        self.tip=QLabel('');self.tip.setObjectName('brandSub');v.addWidget(self.tip)
+        h=QHBoxLayout();h.addStretch()
+        self.later=btn('稍后',self.reject);self.go=btn('立即更新',self.start,True)
+        if not self.channel:self.go.setEnabled(False)
+        h.addWidget(self.later);h.addWidget(self.go);v.addLayout(h)
+    def start(self):
+        if not self.channel:return
+        dst=os.path.join(tempfile.gettempdir(),self.asset.name)
+        self.go.setEnabled(False)
+        self.later.setText('取消')
+        try:self.later.clicked.disconnect()
+        except Exception:pass
+        self.later.clicked.connect(lambda checked=False:self.cancel())
+        self.bar.show();self.tip.setText('准备下载…')
+        self.th=updater.DownloadThread(self.asset,dst,self)
+        self.th.tick.connect(self.on_tick);self.th.done.connect(self.on_done);self.th.failed.connect(self.on_fail)
+        self.th.start()
+    def cancel(self):
+        if self.th:self.th.cancel();self.tip.setText('正在取消…')
+    def on_tick(self,got,total,speed):
+        if total:self.bar.setMaximum(total)
+        self.bar.setValue(got)
+        self.tip.setText('已下载 %.1f / %.1f MB　　%.1f MB/s'%(
+            got/1048576,(total or 0)/1048576,speed/1048576))
+    def on_done(self,path):
+        try:
+            updater.verify_file(path,self.asset)
+            if self.channel=='code':updater.check_code_zip(path,self.rel.version)
+        except Exception as e:
+            self.on_fail(str(e));return
+        self.bar.setValue(self.bar.maximum());self.file=path;self.accept()
+    def on_fail(self,why):
+        self.bar.hide();self.tip.setText('')
+        if str(why)=='已取消':
+            self.reject();return
+        QMessageBox.warning(self,'拾白','更新没有完成：\n\n%s'%why)
+        self.go.setEnabled(True)
+        self.later.setText('稍后')
+        try:self.later.clicked.disconnect()
+        except Exception:pass
+        self.later.clicked.connect(self.reject)
+    def reject(self):
+        if self.th and self.th.isRunning():self.th.cancel()
+        super().reject()
+
 class Main(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle('拾白  ·  电商批量抠图    Windows 1.5')
+        self.setWindowTitle('%s    Windows %s'%(APP_TITLE,APP_VERSION))
         if (ROOT/'拾白.ico').is_file():
             self.setWindowIcon(QIcon(str(ROOT/'拾白.ico')))
         screen=QApplication.primaryScreen();w,h=1060,690
@@ -408,6 +481,10 @@ class Main(QWidget):
         self.rel=btn('更换激活码',self.reactivate);self.rel.setObjectName('mini')
         bl.addWidget(self.lic,1);bl.addWidget(self.rel)
         l.addWidget(licbar)
+        foot=QHBoxLayout();foot.setContentsMargins(0,0,0,0);foot.setSpacing(6)
+        ver=QLabel('v%s'%APP_VERSION);ver.setObjectName('brandSub')
+        self.upd=btn('检查更新',lambda:self.check_update(False));self.upd.setObjectName('mini')
+        foot.addWidget(ver);foot.addStretch();foot.addWidget(self.upd);l.addLayout(foot)
         self.sync_lic()
         # ---------- 右卡片 ----------
         card=QFrame();card.setObjectName('card');root.addWidget(card,1)
@@ -433,6 +510,56 @@ class Main(QWidget):
         for c in (side,card):
             sh=QGraphicsDropShadowEffect(c);sh.setBlurRadius(30);sh.setColor(QColor(16,60,50,26));sh.setOffset(0,5);c.setGraphicsEffect(sh)
         QShortcut(QKeySequence('Ctrl+V'),self,activated=self.paste)
+    # ---------------- 升级 ----------------
+    def check_update(self,silent=False):
+        if getattr(self,'_chk',None) is not None and self._chk.isRunning():return
+        if updater.CheckThread is None:return
+        self._silent=bool(silent)
+        self.upd.setEnabled(False);self.upd.setText('检查中…')
+        self._chk=updater.CheckThread(APP_VERSION,self)
+        self._chk.done.connect(self.update_found)
+        self._chk.failed.connect(self.update_failed)
+        self._chk.start()
+    def update_failed(self,why):
+        self.upd.setEnabled(True);self.upd.setText('检查更新')
+        if not self._silent:alert(why)
+    def update_found(self,rel):
+        self.upd.setEnabled(True);self.upd.setText('检查更新')
+        if rel is None:
+            if not self._silent:
+                alert('已经是最新版本 v%s。'%APP_VERSION)
+                remember(last_check=date.today().isoformat())
+            return
+        if self._silent and settings().get('skip_update')==rel.version:
+            return                      # 这个版本用户点过"稍后"，不再打扰
+        remember(last_check=date.today().isoformat())
+        d=UpdateDialog(rel,self)
+        if d.exec()==QDialog.Accepted:
+            self.finish_update(rel,d.channel,d.file)
+        else:
+            remember(skip_update=rel.version)
+    def finish_update(self,rel,channel,path):
+        if channel=='code':
+            try:
+                changed,backup=updater.apply_code_zip(path,rel.version,str(ROOT))
+            except Exception as e:
+                alert(str(e));return
+            self.info.setText('已更新到 v%s，正在重启…'%rel.version)
+            QMessageBox.information(self,'拾白',
+                '已更新到 v%s，共替换 %d 个程序文件。\n\n'
+                '成品、输出目录、激活信息都不受影响。\n'
+                '万一新版有问题，上一版文件备份在：\n%s'
+                %(rel.version,len(changed),backup))
+            try:updater.restart(str(ROOT))
+            except Exception as e:alert('自动重启失败，请手动打开拾白：%s'%e)
+            QApplication.instance().quit()
+        else:
+            try:updater.schedule_installer(path,str(ROOT))
+            except Exception as e:
+                alert('安装程序启动失败：%s\n请手动运行安装包。'%e);return
+            QMessageBox.information(self,'拾白',
+                '完整安装包已开始安装，软件会关闭，装完自动打开。\n进度可以在任务栏看到。')
+            QApplication.instance().quit()
     def sync_lic(self):
         text,on=license_info()
         self.lic.setText(text)
@@ -645,6 +772,15 @@ def style(app):
     QSlider::handle:horizontal {width:16px;height:16px;margin:-6px 0;border-radius:8px;background:#087B69}
     ''' % ck)
 
+def auto_check(win):
+    """启动后静默检查一次（每天最多一次）：有新版才提示，没网/没配置源一律不打扰。"""
+    try:
+        if settings().get('last_check')==date.today().isoformat():return
+        remember(last_check=date.today().isoformat())
+        win.check_update(True)
+    except Exception:
+        pass
+
 def main():
     app=QApplication(sys.argv)
     app.setStyle('Fusion')
@@ -654,5 +790,6 @@ def main():
     sys.excepthook=lambda t,v,tb:alert(str(v))
     if not gate():return 0
     win=Main();win.show()
+    QTimer.singleShot(8000,lambda:auto_check(win))
     return app.exec()
 if __name__=='__main__':sys.exit(main())
