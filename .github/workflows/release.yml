@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # 要读 tag 的附注（发版说明）就得把 tag 一起拿下来
 
       - uses: actions/setup-python@v5
         with:
@@ -42,11 +44,19 @@ jobs:
           sha256sum *.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      - name: 取 tag 附注作为更新说明
+        id: notes
+        run: |
+          # 发版时 tag 是带说明的（发布.ps1 的 -Notes），直接拿来当 Release 正文，
+          # 客户在"发现新版本"弹窗里看到的就是这段中文，而不是英文 changelog 链接
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > notes.txt
+          cat notes.txt
+
       - name: 发布 Release
         uses: softprops/action-gh-release@v2
         with:
+          body_path: notes.txt
           files: |
             dist/Shibai-code-*.zip
             dist/SHA256SUMS.txt
-          generate_release_notes: true
           fail_on_unmatched_files: true
