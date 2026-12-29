@@ -10,7 +10,7 @@
   界面/数据结构不兼容大改 -> 升 MAJOR
 """
 
-__version__ = "1.5.0"
+__version__ = "1.5.1"
 
 APP_NAME = "拾白"
 APP_TITLE = "拾白  ·  电商批量抠图"
