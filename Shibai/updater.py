@@ -271,6 +271,20 @@ def _entries(zf):
     return items
 
 
+def zip_version(zip_path):
+    """读代码包里的 version.py 拿到它的版本号；不是拾白的包就返回空串。"""
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            for name, info in _entries(zf):
+                if name == "version.py":
+                    src = zf.read(info).decode("utf-8", "replace")
+                    m = re.search(r"__version__\s*=\s*['\"]([^'\"]+)", src)
+                    return m.group(1).strip() if m else ""
+    except zipfile.BadZipFile:
+        raise UpdaterError("这个文件不是有效的 zip，可能下载没下完。")
+    return ""
+
+
 def check_code_zip(zip_path, expect_version=None):
     """预检：包内文件是否都在白名单、版本号是否与发布版本一致。返回文件清单。"""
     with zipfile.ZipFile(zip_path) as zf:

@@ -483,8 +483,10 @@ class Main(QWidget):
         l.addWidget(licbar)
         foot=QHBoxLayout();foot.setContentsMargins(0,0,0,0);foot.setSpacing(6)
         ver=QLabel('v%s'%APP_VERSION);ver.setObjectName('brandSub')
+        self.off=btn('离线更新',self.pick_local);self.off.setObjectName('mini')
+        self.off.setToolTip('选本地的更新包（zip 代码包或 exe 安装包）直接升级，不需要联网')
         self.upd=btn('检查更新',lambda:self.check_update(False));self.upd.setObjectName('mini')
-        foot.addWidget(ver);foot.addStretch();foot.addWidget(self.upd);l.addLayout(foot)
+        foot.addWidget(ver);foot.addStretch();foot.addWidget(self.off);foot.addWidget(self.upd);l.addLayout(foot)
         self.sync_lic()
         # ---------- 右卡片 ----------
         card=QFrame();card.setObjectName('card');root.addWidget(card,1)
@@ -560,6 +562,44 @@ class Main(QWidget):
             QMessageBox.information(self,'拾白',
                 '完整安装包已开始安装，软件会关闭，装完自动打开。\n进度可以在任务栏看到。')
             QApplication.instance().quit()
+    def pick_local(self):
+        """离线更新：用别人发来的更新包升级，完全不联网。
+        白名单校验和自动下载走的是同一套，所以手工包的坑（解压错位置、包不完整）都能挡住。"""
+        p,_=QFileDialog.getOpenFileName(self,'选择更新包','',
+            '更新包 (*.zip *.exe);;代码包 (*.zip);;安装包 (*.exe)')
+        if p:self.apply_local(p)
+    def apply_local(self,path):
+        f=Path(path)
+        if not f.is_file():alert('找不到这个文件：\n%s'%f);return
+        restart_needed=True
+        try:
+            if f.suffix.lower()=='.zip':
+                ver=updater.zip_version(str(f))
+                if not ver:
+                    alert('这个 zip 里没有 version.py，不是拾白的代码包。\n请让提供方重新发一份。');return
+                files=updater.check_code_zip(str(f),ver)
+                if updater.is_newer(ver,APP_VERSION):
+                    q='用本地代码包把 v%s 升级到 v%s？\n\n共 %d 个程序文件，几秒完成并自动重启。\n成品、输出目录、激活信息都不受影响。'%(APP_VERSION,ver,len(files))
+                else:
+                    q='这个包是 v%s，和当前 v%s 相同或更旧。\n\n确定要覆盖安装吗？（万一想回退到旧版就选“是”）'%(ver,APP_VERSION)
+                if QMessageBox.question(self,'拾白',q)!=QMessageBox.Yes:return
+                changed,backup=updater.apply_code_zip(str(f),ver,str(ROOT))
+                QMessageBox.information(self,'拾白',
+                    '已更新到 v%s，共替换 %d 个程序文件。\n\n'
+                    '万一新版有问题，上一版的备份在：\n%s'%(ver,len(changed),backup))
+            else:
+                if QMessageBox.question(self,'拾白',
+                    '用这个完整安装包覆盖升级吗？\n\n安装程序会自动关闭拾白，装完自动打开。\n'
+                    '大约 1.7 GB，装之前确认磁盘有空间。')!=QMessageBox.Yes:return
+                updater.schedule_installer(str(f),str(ROOT))
+                QMessageBox.information(self,'拾白','安装程序已启动，软件会关闭，装完自动打开。')
+                restart_needed=False        # 小助手负责重新拉起
+        except Exception as e:
+            alert('更新包没能装上：\n\n%s'%e);return
+        if restart_needed:
+            try:updater.restart(str(ROOT))
+            except Exception as e:alert('自动重启失败，请手动打开拾白：%s'%e)
+        QApplication.instance().quit()
     def sync_lic(self):
         text,on=license_info()
         self.lic.setText(text)
